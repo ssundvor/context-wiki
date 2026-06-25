@@ -6,7 +6,7 @@ last_updated:
 
 ## Projects
 
-_No projects yet. Run `/content-sync` or `/wiki-ingest` to populate._
+_No projects yet. Ask to "sync the wiki" to populate._
 
 ## Topics
 

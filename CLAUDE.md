@@ -20,7 +20,7 @@ Read `wiki-schema.md` before any wiki operation (ingest, query, lint, or creatin
 - `wiki/index.md` — Master catalog of all pages
 - `wiki/log.md` — Chronological activity record
 
-Run `/wiki-sync` to pull fresh sources and ingest them, or `/wiki-ingest` to process whatever is already in `raw/`.
+Ask to "sync the wiki" to pull fresh sources and ingest them, or "ingest the wiki" to process whatever is already in `raw/`. Both run the single `wiki-sync` skill.
 
 ## Scripts
 

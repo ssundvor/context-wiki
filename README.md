@@ -25,24 +25,18 @@ cp scripts/.env.example scripts/.env
 # Edit scripts/.env with your key
 ```
 
-### 2. Install the Claude Code skill and command
+### 2. Install the Claude Code skill
 
-The `wiki-ingest` skill and `wiki-sync` command tell Claude Code how to operate on your wiki.
+One skill — `wiki-sync` — does everything: it pulls fresh sources and ingests them into the wiki. Install it at the user level so it's available in any project.
 
 ```bash
-# Skill (user-level — available in all projects)
-mkdir -p ~/.claude/skills/wiki-ingest
-cp skills/wiki-ingest/SKILL.md ~/.claude/skills/wiki-ingest/SKILL.md
-
-# Command (project-level — available when you're in this repo)
-mkdir -p .claude/commands
-cp commands/wiki-sync.md .claude/commands/wiki-sync.md
+mkdir -p ~/.claude/skills/wiki-sync
+cp skills/wiki-sync/SKILL.md ~/.claude/skills/wiki-sync/SKILL.md
 ```
 
-The `wiki-sync` command can optionally pull from Slack as well. It ships with no
-channels configured — open `commands/wiki-sync.md` and either list the channels
-you want (you'll need a Slack MCP server connected to Claude Code) or delete the
-Slack step entirely.
+Invoke it in plain language — "sync the wiki", "update the wiki", or "ingest the wiki". Saying **sync** fetches fresh exports and then ingests; saying **ingest** processes whatever's already in `raw/` without re-fetching (handy after dropping a file in `raw/drops/`).
+
+The skill can optionally pull from Slack too. It ships with no channels configured — open `skills/wiki-sync/SKILL.md` and either list the channels you want (you'll need a Slack MCP server connected to Claude Code) or delete the Slack block.
 
 ### 3. Install dependencies and export your sources
 
@@ -64,7 +58,7 @@ python3 scripts/claude-code-export.py --days 14
 
 ### 4. First run (bootstrap)
 
-The first time, you'll have a backlog of raw files and no wiki yet. The ingest skill detects this (no `wiki/.last-compile` file) and processes everything.
+The first time, you'll have a backlog of raw files and no wiki yet. The skill detects this (no `wiki/.last-compile` file) and processes everything.
 
 ```bash
 # Export full history
@@ -78,6 +72,8 @@ Then open Claude Code in this directory and run:
 ingest the wiki
 ```
 
+(You just exported everything manually, so use "ingest" — it processes what's in `raw/` without re-fetching.)
+
 The LLM will process files in chronological batches (one ISO week at a time, oldest first) so wiki pages build up naturally — a project page created in week 1 gets appended in week 2. For ~250 files this takes multiple rounds but produces a complete wiki.
 
 **Tips for bootstrap:**
@@ -89,19 +85,19 @@ The LLM will process files in chronological batches (one ISO week at a time, old
 
 ### 5. Weekly sync
 
-After bootstrap, run weekly (or twice weekly):
+After bootstrap, run weekly (or twice weekly). Just ask:
 
 ```
-/wiki-sync             # Export last 14 days (+ Slack if configured) + ingest new files
+sync the wiki          # Export last 14 days (+ Slack if configured), then ingest
 ```
 
-Or separately:
+Or, to process files already in `raw/` without re-fetching:
 
 ```
 ingest the wiki        # Just process whatever's in raw/ since last compile
 ```
 
-This takes under 5 minutes for a typical 10-30 file incremental run.
+This takes a few minutes for a typical 10-30 file incremental run.
 
 ### 6. Query
 
@@ -121,11 +117,9 @@ The LLM reads `wiki/index.md` to find relevant pages, then reads those pages to 
 context-wiki/
 ├── CLAUDE.md                  # Schema pointer — loaded every conversation
 ├── wiki-schema.md             # Full page templates, operations, conventions
-├── commands/
-│   └── wiki-sync.md           # /wiki-sync slash command
 ├── skills/
-│   └── wiki-ingest/
-│       └── SKILL.md           # Wiki ingest skill
+│   └── wiki-sync/
+│       └── SKILL.md           # Fetch sources + ingest into the wiki
 ├── scripts/
 │   ├── claude-code-export.py  # Export Claude Code sessions to markdown
 │   ├── granola-api-export.py  # Export Granola transcripts to markdown
@@ -157,8 +151,8 @@ This is a starting point. You'll want to adapt:
 
 - **Page types** in `wiki-schema.md` — add or remove types that fit your domain
 - **Export scripts** — the Granola script reads from the Granola desktop app's local auth; the Claude Code script reads from `~/.claude/projects/`. Both output markdown to `raw/`.
-- **Slack channels** — the `/wiki-sync` command ships with no channels configured. Add the channels you care about (or remove the Slack step) in `commands/wiki-sync.md`.
-- **Ingest filters** — the skill skips files matching patterns you set (e.g. interviews, conference-room names). Edit the filter in `skills/wiki-ingest/SKILL.md`.
+- **Slack channels** — the `wiki-sync` skill ships with no channels configured. Add the channels you care about (or remove the Slack block) in `skills/wiki-sync/SKILL.md`.
+- **Ingest filters** — the skill skips files matching patterns you set (e.g. interviews, conference-room names). Edit the filter in `skills/wiki-sync/SKILL.md`.
 
 ## Requirements
 
@@ -167,7 +161,7 @@ This is a starting point. You'll want to adapt:
 - `anthropic` and `cryptography` Python packages (`pip install anthropic cryptography`)
 - An Anthropic API key (for AI-generated summaries in export scripts)
 - [Granola](https://granola.ai) desktop app (for meeting transcript export only). Token decryption uses the macOS Keychain, so the Granola export is macOS-only as written.
-- Optional: a Slack MCP server connected to Claude Code (only if you enable the Slack step in `/wiki-sync`)
+- Optional: a Slack MCP server connected to Claude Code (only if you enable the Slack step in the `wiki-sync` skill)
 - Optional: [Obsidian](https://obsidian.md) for browsing the wiki with graph view
 
 ## License

@@ -155,11 +155,11 @@ Current state snapshot. Updated on every ingest (or when a fire changes). For hi
 
 ### Ingest
 
-Process new raw sources into the wiki. Run via `/wiki-ingest` or `/wiki-sync`.
+Process new raw sources into the wiki. Run via the `wiki-sync` skill ("sync the wiki" fetches first; "ingest the wiki" processes existing files).
 
 1. **Identify new files.** Compare modification times in `raw/granola/`, `raw/claude-code/`, and `raw/drops/` against `wiki/.last-compile`. Any file modified after that timestamp is new. If `.last-compile` doesn't exist, all files are new (bootstrap mode).
 
-2. **Filter.** Skip files matching patterns you configure (e.g., interviews, conference room names). Edit the filter list in the wiki-ingest skill.
+2. **Filter.** Skip files matching patterns you configure (e.g., interviews, conference room names). Edit the filter list in the `wiki-sync` skill.
 
 3. **Read each file in full.** Use the LLM's full context window. Don't sample or truncate. For each file, extract:
    - Summary (2-3 sentences)

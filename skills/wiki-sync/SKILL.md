@@ -1,9 +1,9 @@
 ---
-name: wiki-ingest
-description: "Process new raw sources into the wiki. Creates and updates project, topic, person, and weekly pages. TRIGGERS: 'ingest the wiki', 'update the wiki', 'wiki ingest', 'process new files'."
+name: wiki-sync
+description: "Pull fresh sources (Granola, Claude Code, optionally Slack) and ingest them into the wiki — creates and updates project, topic, person, weekly, and now pages. TRIGGERS: 'sync the wiki', 'ingest the wiki', 'update the wiki', 'wiki sync', 'process new files'."
 ---
 
-# Wiki Ingest
+# Wiki Sync
 
 You maintain a personal wiki. The wiki root is the current project directory.
 
@@ -12,9 +12,42 @@ Before starting, read:
 - `wiki-schema.md` — page templates, operations, conventions
 - `confidentiality-rubric.md` if it exists — what can/can't go in the wiki
 
-Your job: read new raw files and integrate their knowledge into the wiki.
+Your job: pull fresh raw sources, then integrate their knowledge into the wiki.
 
-## Step 1: Identify New Files
+## Step 1: Fetch Fresh Sources
+
+**Skip this step** if the user just wants to process files already in `raw/` (e.g. after manually dropping a file in `raw/drops/`, or to re-run without re-fetching). Go straight to Step 2.
+
+Otherwise, run both exports in parallel (last 14 days):
+
+```bash
+python3 scripts/granola-api-export.py --days 14 &
+python3 scripts/claude-code-export.py --days 14 &
+wait
+```
+
+**(Optional) Pull Slack messages.** Only if Slack channels are configured below and a Slack MCP server is connected; otherwise skip.
+
+Read `wiki/.last-compile` for the oldest timestamp to pull from. For each configured channel, call your Slack MCP's read-channel tool with that timestamp as `oldest`. Issue every channel call in a single tool-use batch — do not loop sequentially.
+
+**Configure your channels here** (replace with the channels you care about; delete this block if you don't use Slack):
+- `#your-channel-1`
+- `#your-channel-2`
+
+For each channel with new messages, write one file to `raw/slack/` named `{YYYY-MM-DD}_slack-{channel-without-hash}.md` (date = today). Skip channels with zero new messages.
+
+```markdown
+# Slack: #{channel}
+**Window:** {oldest-timestamp} → now
+**Pulled:** {YYYY-MM-DD}
+
+## Messages
+{chronological dump: each message as `**{user}** ({timestamp}):\n{text}\n\n`. Include thread replies indented under their parent. Resolve user IDs to display names if your Slack MCP supports it — batch those lookups too.}
+```
+
+**Bootstrap:** if `wiki/.last-compile` doesn't exist, run the Granola/Claude Code exports with `--all` instead of `--days 14`, and default Slack to a 14-day window.
+
+## Step 2: Identify New Files
 
 Find files added since last compile:
 
@@ -27,7 +60,7 @@ Add any additional filter patterns relevant to your setup (e.g., conference room
 
 If no new files, report that and stop.
 
-## Step 2: Read Files
+## Step 3: Read Files
 
 **Read files in parallel batches of 4-6 using the Read tool.** This is the single biggest speed lever — do NOT read files one at a time.
 
@@ -39,7 +72,7 @@ If no new files, report that and stop.
 
 **Read the existing wiki pages first** (index.md, then relevant project/topic/people pages) so you know what to update vs create.
 
-## Step 3: Extract and Accumulate
+## Step 4: Extract and Accumulate
 
 As you read each file, accumulate:
 - Which **projects** were discussed (match to existing pages or flag new)
@@ -50,7 +83,7 @@ As you read each file, accumulate:
 
 Don't write wiki pages one-at-a-time while reading. Accumulate across all files first, then write in bulk.
 
-## Step 4: Write Wiki Pages (in parallel)
+## Step 5: Write Wiki Pages (in parallel)
 
 After processing all files, write/update wiki pages in parallel batches.
 
@@ -71,35 +104,40 @@ The filter is "meaningfully participated," not "was in the room." People pages s
 
 **Write multiple pages in a single tool-call batch** to maximize parallelism.
 
-## Step 5: Update Now, Index, Log, and Timestamp
+## Step 6: Update Now, Index, Log, and Timestamp
 
 In a final batch:
 1. **Regenerate `wiki/now.md`** — snapshot of the current state (Top Fires, Next 30 Days, Open Loops, Named Risks, Recently Shipped). Rewrite it, don't append. Pull Next-30-Days milestones from `next_milestone` frontmatter on active project pages. See the Now page type in `wiki-schema.md`.
 2. **Regenerate `wiki/index.md`** — full catalog of all pages with links and last_updated. Sort the Projects table by priority (P0 → P1 → P2 → paused).
 3. **Append to `wiki/log.md`**:
    ```
-   ## [YYYY-MM-DD] ingest | {count} files
+   ## [YYYY-MM-DD] sync | {count} files
    Sources: {list}
    Pages created: {list}
    Pages updated: {list}
    ```
 4. **Write current ISO timestamp** to `wiki/.last-compile`
 
+## Step 7: Report
+
+How many new raw files (broken down by source: granola / claude-code / slack), and how many wiki pages created/updated.
+
 ## Performance
 
-Typical incremental run: 10-30 new files from 1-2 weeks.
+Granola + Claude Code exports take ~30 seconds each (run in parallel). A typical incremental ingest is 10-30 new files from 1-2 weeks:
 
-1. Find new files: ~5 seconds
-2. Read all new files in parallel batches of 4-6: ~2-3 rounds
-3. Read existing wiki pages that need updating: 1 round
-4. Write all updated pages in parallel: 1-2 rounds
-5. Update index/log/timestamp: 1 round
+1. Fetch sources: ~30 seconds
+2. Find new files: ~5 seconds
+3. Read all new files in parallel batches of 4-6: ~2-3 rounds
+4. Read existing wiki pages that need updating: 1 round
+5. Write all updated pages in parallel: 1-2 rounds
+6. Update now/index/log/timestamp: 1 round
 
-**Target: under 5 minutes.**
+**Target: under 7 minutes total.**
 
 ## Bootstrap (first run)
 
-When `wiki/.last-compile` doesn't exist, all files are new. Process one ISO week at a time, oldest first. For each week: read all files in parallel batches, then write all wiki pages. After all weeks: final index regeneration and set `.last-compile`.
+When `wiki/.last-compile` doesn't exist, all files are new. Process one ISO week at a time, oldest first. For each week: read all files in parallel batches, then write all wiki pages. After all weeks: final now/index regeneration and set `.last-compile`.
 
 ## Important Notes
 

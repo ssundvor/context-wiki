@@ -10,6 +10,8 @@ One page per active project or initiative. Tracks status, decisions, and evoluti
 ---
 type: project
 status: active | paused | completed
+priority: P0 | P1 | P2 | paused
+next_milestone: {short description with date(s), e.g. "2026-04-20 customer demo"}
 last_updated: YYYY-MM-DD
 ---
 # {Project Name}
@@ -115,11 +117,45 @@ What moved forward? What was surprising?}
 - {List of raw files processed for this week}
 ```
 
+### Now (`wiki/now.md`)
+
+Single-page current-state snapshot — the first page to read when ramping back into your work. Regenerated on every ingest, so it always reflects *right now*, not history (history lives in the weekly digests).
+
+```markdown
+---
+type: now
+last_updated: YYYY-MM-DD
+---
+# Now
+
+Current state snapshot. Updated on every ingest (or when a fire changes). For historical detail, see the latest weekly digest and project pages.
+
+## Top Fires
+
+{3-5 items. The most urgent, time-sensitive things this week.}
+
+## Next 30 Days
+
+{Table of upcoming milestones pulled from project `next_milestone` frontmatter and weekly digests. Columns: Date | Milestone | Project.}
+
+## Open Loops
+
+{Unresolved questions that need a decision. Pull from project Open Questions sections, filtered to currently-active ones.}
+
+## Named Risks
+
+{Risks the team has explicitly acknowledged. Include the risk, the status (accepted / mitigating), and a link out to the source.}
+
+## Recently Shipped
+
+{What landed in the last 1-2 weeks. One-line items with enough specificity to jog memory.}
+```
+
 ## Operations
 
 ### Ingest
 
-Process new raw sources into the wiki. Run via `/wiki-ingest` or `/content-sync`.
+Process new raw sources into the wiki. Run via `/wiki-ingest` or `/wiki-sync`.
 
 1. **Identify new files.** Compare modification times in `raw/granola/`, `raw/claude-code/`, and `raw/drops/` against `wiki/.last-compile`. Any file modified after that timestamp is new. If `.last-compile` doesn't exist, all files are new (bootstrap mode).
 
@@ -143,17 +179,19 @@ Process new raw sources into the wiki. Run via `/wiki-ingest` or `/content-sync`
 
 7. **Update weekly digest.** Create or update the relevant week's page. Add to the narrative, decisions, and sources list.
 
-8. **Update index.** Regenerate `wiki/index.md` with the current catalog of all pages.
+8. **Update now.md.** Regenerate `wiki/now.md` from current project state, the latest weekly digest, and named risks. This is a snapshot — rewrite it, don't append. Pull Next-30-Days milestones from `next_milestone` frontmatter on active project pages. Prune anything older than ~2 weeks from Top Fires and Recently Shipped.
 
-9. **Append to log.** Add an entry to `wiki/log.md`:
-   ```
-   ## [YYYY-MM-DD] ingest | {count} files
-   Sources: {list of filenames}
-   Pages created: {list}
-   Pages updated: {list}
-   ```
+9. **Update index.** Regenerate `wiki/index.md` with the current catalog of all pages. Sort the Projects table by priority (P0 → P1 → P2 → paused), with columns for Priority, Next Milestone, and Last Updated. Put a divider row before paused projects.
 
-10. **Update timestamp.** Write the current ISO timestamp to `wiki/.last-compile`.
+10. **Append to log.** Add an entry to `wiki/log.md`:
+    ```
+    ## [YYYY-MM-DD] ingest | {count} files
+    Sources: {list of filenames}
+    Pages created: {list}
+    Pages updated: {list}
+    ```
+
+11. **Update timestamp.** Write the current ISO timestamp to `wiki/.last-compile`.
 
 ### Query
 

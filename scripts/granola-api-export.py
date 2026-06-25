@@ -3,7 +3,12 @@
 Export Granola meeting transcripts via the Granola API.
 Includes Granola's AI-generated notes as a summary at the top of each file.
 
-Requires: Granola desktop app installed (reads auth token from local storage).
+Requires the Granola desktop app installed and signed in (the script reads its
+local auth token). Current Granola builds encrypt the token store; decrypting it
+needs the `cryptography` package (pip install cryptography). Older plaintext
+token stores work with no extra dependency.
+
+Speaker labels: your own mic audio is labeled "You"; everyone else is "Other".
 
 Usage:
     python3 granola-api-export.py                  # Export last 7 days
@@ -16,23 +21,150 @@ import json
 import os
 import re
 import gzip
+import base64
 import argparse
+import subprocess
 import urllib.request
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-SUPABASE_FILE = os.path.expanduser(
-    "~/Library/Application Support/Granola/supabase.json"
-)
+GRANOLA_DIR = os.path.expanduser("~/Library/Application Support/Granola")
+SUPABASE_FILE = os.path.join(GRANOLA_DIR, "supabase.json")
+SUPABASE_ENC_FILE = os.path.join(GRANOLA_DIR, "supabase.json.enc")
+STORAGE_DEK_FILE = os.path.join(GRANOLA_DIR, "storage.dek")
+KEYCHAIN_SERVICE = "Granola Safe Storage"
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "raw", "granola")
 SUMMARY_MARKER = "**Summary:**"
 
 
+def _jwt_exp(token):
+    """Return JWT exp as a UTC datetime, or None if unreadable."""
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return None
+        pad = "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + pad))
+        return datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+    except Exception:
+        return None
+
+
+def _refresh_token(refresh_token, client_id):
+    """Exchange a refresh_token for a fresh access_token via WorkOS."""
+    body = json.dumps({
+        "grant_type": "refresh_token",
+        "client_id": client_id,
+        "refresh_token": refresh_token,
+    }).encode()
+    req = urllib.request.Request(
+        "https://auth.granola.ai/user_management/authenticate",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read())
+
+
+def _decrypt_granola_state():
+    """Decrypt supabase.json.enc using Granola's two-layer scheme.
+
+    Layer 1: storage.dek contains the 32-byte DEK, itself wrapped with Electron
+    safeStorage (Chromium OSCrypt on macOS: PBKDF2-HMAC-SHA1, salt=saltysalt,
+    iter=1003, key=16, AES-128-CBC, IV=' '*16, PKCS7, "v10" prefix). The
+    safeStorage password lives in the macOS Keychain under "Granola Safe Storage".
+
+    Layer 2: supabase.json.enc = IV[0:12] || ciphertext || tag[-16:], AES-256-GCM
+    with the DEK. UTF-8 plaintext JSON.
+
+    Returns the parsed JSON dict, matching the schema of the legacy plain supabase.json.
+    """
+    try:
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        from cryptography.hazmat.primitives import hashes, padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError as e:
+        raise RuntimeError(
+            "Granola tokens are encrypted; this script needs the 'cryptography' "
+            "package. Install with: pip3 install --user --break-system-packages cryptography"
+        ) from e
+
+    pw = subprocess.check_output(
+        ["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"],
+        stderr=subprocess.DEVNULL,
+    ).decode().strip()
+
+    kdf_key = PBKDF2HMAC(hashes.SHA1(), 16, b"saltysalt", 1003).derive(pw.encode())
+
+    with open(STORAGE_DEK_FILE, "rb") as f:
+        dek_blob = f.read()
+    if not dek_blob.startswith(b"v10"):
+        raise RuntimeError("storage.dek missing v10 prefix; unexpected format.")
+    decryptor = Cipher(algorithms.AES(kdf_key), modes.CBC(b" " * 16)).decryptor()
+    padded = decryptor.update(dek_blob[3:]) + decryptor.finalize()
+    unpadder = padding.PKCS7(128).unpadder()
+    dek_b64 = unpadder.update(padded) + unpadder.finalize()
+    dek = base64.b64decode(dek_b64)
+    if len(dek) != 32:
+        raise RuntimeError(f"Unexpected DEK length: {len(dek)} (expected 32).")
+
+    with open(SUPABASE_ENC_FILE, "rb") as f:
+        blob = f.read()
+    plaintext = AESGCM(dek).decrypt(blob[:12], blob[12:], None)
+    return json.loads(plaintext)
+
+
 def get_token():
-    with open(SUPABASE_FILE) as f:
-        data = json.load(f)
+    """Read the Granola access token. Supports both the encrypted format
+    (supabase.json.enc, current as of Granola 7.227+) and the legacy plain
+    supabase.json. Falls back to a one-time in-memory WorkOS refresh if the
+    on-disk access_token is expired (does not persist refreshed tokens — the
+    Granola desktop app owns token rotation)."""
+
+    if os.path.exists(SUPABASE_ENC_FILE):
+        data = _decrypt_granola_state()
+    elif os.path.exists(SUPABASE_FILE):
+        with open(SUPABASE_FILE) as f:
+            data = json.load(f)
+    else:
+        raise RuntimeError(
+            "No Granola token store found. Open the Granola app and sign in."
+        )
+
     workos = json.loads(data.get("workos_tokens", "{}"))
-    return workos["access_token"]
+    access_token = workos.get("access_token")
+    if not access_token:
+        raise RuntimeError("No access_token in Granola token store.")
+
+    exp = _jwt_exp(access_token)
+    if exp is None or exp - datetime.now(timezone.utc) < timedelta(seconds=60):
+        parts = access_token.split(".")
+        pad = "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(parts[1] + pad))
+        client_id = payload.get("client_id")
+        refresh = workos.get("refresh_token")
+        if not (client_id and refresh):
+            raise RuntimeError(
+                "Granola access_token expired and refresh inputs missing. "
+                "Open the Granola app to refresh."
+            )
+        print("Granola access_token expired; refreshing via WorkOS (in-memory only)...")
+        try:
+            refreshed = _refresh_token(refresh, client_id)
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")
+            raise RuntimeError(
+                f"WorkOS refresh failed ({e.code}): {body}. "
+                "Open the Granola app to refresh its tokens, then re-run."
+            ) from e
+        access_token = refreshed["access_token"]
+    return access_token
+
+
+GRANOLA_CLIENT_VERSION = "7.227.4"
 
 
 def api_post(endpoint, body=None, token=None):
@@ -44,6 +176,8 @@ def api_post(endpoint, body=None, token=None):
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
             "Accept-Encoding": "gzip",
+            "User-Agent": f"Granola/{GRANOLA_CLIENT_VERSION} Electron",
+            "X-Client-Version": GRANOLA_CLIENT_VERSION,
         },
         method="POST",
     )

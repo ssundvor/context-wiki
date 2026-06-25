@@ -17,8 +17,8 @@ The wiki compounds over time. Each source gets integrated once, cross-referenced
 ### 1. Clone and configure
 
 ```bash
-git clone <this-repo> ~/llm-wiki
-cd ~/llm-wiki
+git clone https://github.com/ssundvor/context-wiki.git
+cd context-wiki
 
 # Add your Anthropic API key (used by export scripts for AI summaries)
 cp scripts/.env.example scripts/.env
@@ -27,7 +27,7 @@ cp scripts/.env.example scripts/.env
 
 ### 2. Install the Claude Code skill and command
 
-The wiki-ingest skill and content-sync command tell Claude Code how to operate on your wiki.
+The `wiki-ingest` skill and `wiki-sync` command tell Claude Code how to operate on your wiki.
 
 ```bash
 # Skill (user-level — available in all projects)
@@ -36,17 +36,27 @@ cp skills/wiki-ingest/SKILL.md ~/.claude/skills/wiki-ingest/SKILL.md
 
 # Command (project-level — available when you're in this repo)
 mkdir -p .claude/commands
-cp commands/content-sync.md .claude/commands/content-sync.md
+cp commands/wiki-sync.md .claude/commands/wiki-sync.md
 ```
 
-### 3. Export your sources
+The `wiki-sync` command can optionally pull from Slack as well. It ships with no
+channels configured — open `commands/wiki-sync.md` and either list the channels
+you want (you'll need a Slack MCP server connected to Claude Code) or delete the
+Slack step entirely.
+
+### 3. Install dependencies and export your sources
 
 ```bash
-# Granola meeting transcripts (requires Granola desktop app installed)
-pip install anthropic
+# Python dependencies:
+#   anthropic     — generates the AI summaries at the top of each export
+#   cryptography  — decrypts the Granola token store (current Granola builds
+#                   encrypt it; older plaintext stores don't need this)
+pip install anthropic cryptography
+
+# Granola meeting transcripts (requires the Granola desktop app installed + signed in)
 python3 scripts/granola-api-export.py --days 14
 
-# Claude Code sessions
+# Claude Code sessions (reads from ~/.claude/projects/)
 python3 scripts/claude-code-export.py --days 14
 
 # Use --all for full history, --resummarize to regenerate summaries
@@ -82,7 +92,7 @@ The LLM will process files in chronological batches (one ISO week at a time, old
 After bootstrap, run weekly (or twice weekly):
 
 ```
-/content-sync          # Export last 14 days + ingest new files
+/wiki-sync             # Export last 14 days (+ Slack if configured) + ingest new files
 ```
 
 Or separately:
@@ -108,11 +118,11 @@ The LLM reads `wiki/index.md` to find relevant pages, then reads those pages to 
 ## Directory structure
 
 ```
-llm-wiki/
+context-wiki/
 ├── CLAUDE.md                  # Schema pointer — loaded every conversation
 ├── wiki-schema.md             # Full page templates, operations, conventions
 ├── commands/
-│   └── content-sync.md        # /content-sync slash command
+│   └── wiki-sync.md           # /wiki-sync slash command
 ├── skills/
 │   └── wiki-ingest/
 │       └── SKILL.md           # Wiki ingest skill
@@ -123,8 +133,10 @@ llm-wiki/
 ├── raw/                       # Raw source files (gitignored)
 │   ├── granola/               # Exported meeting transcripts
 │   ├── claude-code/           # Exported coding sessions
+│   ├── slack/                 # Exported Slack messages (if configured)
 │   └── drops/                 # Manually added files
 └── wiki/                      # LLM-maintained wiki pages
+    ├── now.md                 # Current-state snapshot (regenerated each ingest)
     ├── index.md               # Master catalog
     ├── log.md                 # Chronological activity record
     ├── projects/              # One page per project/initiative
@@ -145,15 +157,17 @@ This is a starting point. You'll want to adapt:
 
 - **Page types** in `wiki-schema.md` — add or remove types that fit your domain
 - **Export scripts** — the Granola script reads from the Granola desktop app's local auth; the Claude Code script reads from `~/.claude/projects/`. Both output markdown to `raw/`.
-- **Ingest filters** — the skill skips files matching certain patterns (interviews, conference rooms). Edit these in the SKILL.md.
+- **Slack channels** — the `/wiki-sync` command ships with no channels configured. Add the channels you care about (or remove the Slack step) in `commands/wiki-sync.md`.
+- **Ingest filters** — the skill skips files matching patterns you set (e.g. interviews, conference-room names). Edit the filter in `skills/wiki-ingest/SKILL.md`.
 
 ## Requirements
 
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (CLI or desktop app)
 - Python 3.8+
-- `anthropic` Python package (`pip install anthropic`)
+- `anthropic` and `cryptography` Python packages (`pip install anthropic cryptography`)
 - An Anthropic API key (for AI-generated summaries in export scripts)
-- [Granola](https://granola.ai) desktop app (for meeting transcript export only)
+- [Granola](https://granola.ai) desktop app (for meeting transcript export only). Token decryption uses the macOS Keychain, so the Granola export is macOS-only as written.
+- Optional: a Slack MCP server connected to Claude Code (only if you enable the Slack step in `/wiki-sync`)
 - Optional: [Obsidian](https://obsidian.md) for browsing the wiki with graph view
 
 ## License

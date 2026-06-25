@@ -12,12 +12,15 @@ Read `wiki-schema.md` before any wiki operation (ingest, query, lint, or creatin
 
 ## Wiki Structure
 
+- `wiki/now.md` — Current-state snapshot, regenerated on every ingest
 - `wiki/projects/` — One page per active project or initiative
 - `wiki/topics/` — Concepts, frameworks, recurring themes
 - `wiki/people/` — Key individuals, roles, interaction history
 - `wiki/weekly/` — Weekly digests
 - `wiki/index.md` — Master catalog of all pages
 - `wiki/log.md` — Chronological activity record
+
+Run `/wiki-sync` to pull fresh sources and ingest them, or `/wiki-ingest` to process whatever is already in `raw/`.
 
 ## Scripts
 

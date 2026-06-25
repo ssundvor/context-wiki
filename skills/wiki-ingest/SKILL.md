@@ -71,18 +71,19 @@ The filter is "meaningfully participated," not "was in the room." People pages s
 
 **Write multiple pages in a single tool-call batch** to maximize parallelism.
 
-## Step 5: Update Index, Log, and Timestamp
+## Step 5: Update Now, Index, Log, and Timestamp
 
 In a final batch:
-1. **Regenerate `wiki/index.md`** — full catalog of all pages with links, status, last_updated
-2. **Append to `wiki/log.md`**:
+1. **Regenerate `wiki/now.md`** — snapshot of the current state (Top Fires, Next 30 Days, Open Loops, Named Risks, Recently Shipped). Rewrite it, don't append. Pull Next-30-Days milestones from `next_milestone` frontmatter on active project pages. See the Now page type in `wiki-schema.md`.
+2. **Regenerate `wiki/index.md`** — full catalog of all pages with links and last_updated. Sort the Projects table by priority (P0 → P1 → P2 → paused).
+3. **Append to `wiki/log.md`**:
    ```
    ## [YYYY-MM-DD] ingest | {count} files
    Sources: {list}
    Pages created: {list}
    Pages updated: {list}
    ```
-3. **Write current ISO timestamp** to `wiki/.last-compile`
+4. **Write current ISO timestamp** to `wiki/.last-compile`
 
 ## Performance
 
